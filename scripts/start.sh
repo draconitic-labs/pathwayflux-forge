@@ -11,7 +11,7 @@ fi
 
 # Frontend deps
 if [[ ! -d "$ROOT/frontend/node_modules" ]]; then
-  (cd "$ROOT/frontend" && npm install)
+  (cd "$ROOT/frontend" && npm ci --ignore-scripts)
 fi
 
 export PYTHONPATH="$ROOT/backend"
