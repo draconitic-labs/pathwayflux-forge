@@ -1,31 +1,46 @@
 # PathwayFlux Forge
 
-PathwayFlux Forge is a local web app for building small metabolic pathway models and simulating them as ordinary differential equations. A FastAPI and SciPy backend integrates the model; a React canvas shows concentrations and fluxes as they change.
+PathwayFlux Forge lets you draw a small metabolic pathway and see how concentrations and reaction rates change over time. The app runs on your computer. A React canvas shows the model while a Python service uses SciPy to solve its equations.
 
-## Features
+## Run the demo
 
-- Pathway editor for metabolites, enzymes, reactions, cofactors, inhibitors and compartments
-- Rate laws: mass action, Michaelis–Menten, competitive, non-competitive and uncompetitive inhibition, Hill, and custom arithmetic expressions
-- Parameter sweeps, timed perturbations and local sensitivity analysis
-- Scenarios (baseline, mutant, inhibited) compared with explicit parameter overrides
-- Animated canvas: node size follows concentration, edge width follows flux, with a replay timeline
-- Equation inspector showing each rate law and the mass-balance ODE of every metabolite
-- Projects saved as `pathwayflux.json` with an `ASSUMPTIONS.md` beside them; Markdown and JSON reports
+You need Python 3.12 or newer, Bash, curl and a version of Node.js that Vite supports. The current lockfile accepts Node.js 20.19 or later in the 20.x series, or 22.12 and newer.
 
-## Requirements
-
-- Python 3.12 or newer
-- Node.js 20 or newer
-
-## Run
+Run this command from the repository root.
 
 ```bash
 ./scripts/start.sh
 ```
 
-The script creates `backend/.venv`, installs the dependencies on first run, starts the API on `127.0.0.1:8741` and the UI on `127.0.0.1:5173`. Open http://127.0.0.1:5173. The demo model loads automatically.
+On the first run, the script creates `backend/.venv` and installs the dependencies. It uses the frontend lockfile and skips package installation scripts. Open [the app](http://127.0.0.1:5173) when both servers have started. The API listens on `127.0.0.1:8741`.
 
-To start the two parts yourself:
+The demo opens a shortened model of glycolysis. Node size represents concentration. Wider arrows show greater flux through a reaction. Replay the timeline to compare the baseline with the hexokinase mutant and the inhibited phosphofructokinase (PFK) scenario.
+
+The model follows glucose → G6P → FBP → GAP → pyruvate. It holds ATP and ADP constant, represents citrate as a competitive inhibitor of PFK and uses Hill kinetics for pyruvate kinase. The [demo assumptions](backend/projects/demo-glycolysis/ASSUMPTIONS.md) describe the units and simplifications.
+
+## Edit and compare models
+
+Add metabolites, enzymes, reactions, cofactors, inhibitors and compartments in the editor. Each scenario records its own parameter overrides. You can vary a parameter across several runs, change it at a chosen time or measure how sensitive an output is to a small change.
+
+The equation inspector shows each reaction's rate law and each metabolite's mass balance. Saved projects pair `pathwayflux.json` with `ASSUMPTIONS.md`. Reports are available in Markdown and JSON.
+
+## How the simulation works
+
+A reaction's rate depends on its rate law and the current concentrations. For each metabolite, the solver adds the rates of reactions that produce it and subtracts those that consume it. Each contribution is weighted by the metabolite's coefficient in that reaction. Boundary concentrations stay fixed.
+
+SciPy's `solve_ivp` integrates these ordinary differential equations. The default method is LSODA. RK45, BDF and Radau are also available. Local sensitivity compares the relative change in an output with the small relative change in a parameter that caused it.
+
+### Rate laws
+
+The editor supports mass action, Michaelis–Menten kinetics, competitive, non-competitive and uncompetitive inhibition, Hill kinetics and custom arithmetic.
+
+A custom expression can contain up to 500 characters. Use numbers, metabolite names, parentheses, the operators `+ - * / **` and the parameters `kf`, `kr`, `Vmax`, `Km`, `Km_product`, `Ki`, `n_hill` and `K_half`.
+
+The app checks syntax, allowed operations, names and length before integration. A malformed expression or a nonfinite initial rate stops the run and identifies the reaction. The evaluator handles division by zero and overflow separately. Both give zero flux at that state, so a run can start even when both terms in a denominator are zero.
+
+## Start the servers separately
+
+Use two terminals, each starting in the repository root. Start the FastAPI service in the first.
 
 ```bash
 cd backend
@@ -34,15 +49,19 @@ python3 -m venv .venv
 PYTHONPATH=. .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8741
 ```
 
+Start the Vite development server in the second.
+
 ```bash
 cd frontend
-npm ci
-npm run dev
+npm ci --ignore-scripts
+npm run dev -- --host 127.0.0.1 --port 5173
 ```
 
-The UI reaches the API through the Vite proxy. The Vite dev and preview servers send no CORS headers, and the API accepts requests addressed to `127.0.0.1` or `localhost` only.
+Vite sends requests under `/api` to the Python service. The development and preview servers omit cross-origin resource sharing (CORS) headers. The API accepts only `127.0.0.1` and `localhost` as host names.
 
 ## Test and build
+
+After setup, run each block from the repository root.
 
 ```bash
 cd backend
@@ -55,44 +74,22 @@ cd frontend
 npm run build
 ```
 
-## Demo model
+## Code and API
 
-`backend/projects/demo-glycolysis` is a shortened glycolytic chain, Glucose → G6P → FBP → GAP → Pyruvate, with buffered ATP and ADP, competitive citrate inhibition of PFK, Hill kinetics at pyruvate kinase, and three scenarios: baseline, hexokinase mutant and PFK inhibited. Its assumptions are listed in the project's `ASSUMPTIONS.md`.
+[`backend/app/main.py`](backend/app/main.py) defines the routes. The [engine](backend/app/engine/) handles the equations and simulations. [Models](backend/app/models/) define the project format, and [services](backend/app/services/) handle saved projects, the demo and reports. The [frontend](frontend/) contains the React app.
 
-## Method
-
-Each reaction's rate is computed from its rate law and the current concentrations. The rate of change of every non-boundary metabolite is the stoichiometry-weighted sum of the rates of the reactions that produce and consume it. SciPy's `solve_ivp` integrates the system with the chosen method (LSODA by default; RK45, BDF and Radau are also available). Boundary metabolites are held constant. Sensitivity is the relative change of an observed output for a small relative change of one parameter.
-
-Custom rate expressions accept numbers, parameter names (`kf`, `kr`, `Vmax`, `Km`, `Km_product`, `Ki`, `n_hill`, `K_half`), metabolite names, `+ - * / **` and parentheses, up to 500 characters. Before integration, a malformed expression (syntax, construct, unknown name or length) or a rate that is not finite at the initial state stops the run and names the reaction. Division by zero or overflow while evaluating a rate gives zero flux at that state, so a removable singularity such as both species of a denominator starting at zero still integrates.
-
-## Project layout
-
-```
-backend/
-  app/engine/     rate laws, ODE integration, sweeps, sensitivity
-  app/models/     Pydantic project schema
-  app/services/   project files, demo model, reports
-  app/main.py     FastAPI application
-  projects/       saved projects
-  tests/
-frontend/         React and Vite UI
-scripts/start.sh
-```
-
-## API
-
-| Method | Path | Purpose |
-|--------|------|---------|
-| GET | `/api/health` | Health check |
-| GET, POST, PUT, DELETE | `/api/projects…` | Project storage |
-| POST | `/api/simulate` | Integrate the ODEs |
-| POST | `/api/sweep` | Parameter sweep |
+| Method | Path | Result |
+| --- | --- | --- |
+| GET | `/api/health` | Service status |
+| GET, POST, PUT, DELETE | `/api/projects…` | Read, save, update or delete projects |
+| POST | `/api/simulate` | Concentrations and rates over time |
+| POST | `/api/sweep` | Results across parameter values |
 | POST | `/api/sensitivity` | Local relative sensitivity |
-| POST | `/api/compare` | Run several scenarios |
-| POST | `/api/perturb` | Two-phase perturbation |
-| POST | `/api/equations` | Rate laws and ODEs |
+| POST | `/api/compare` | Results for several scenarios |
+| POST | `/api/perturb` | Results before and after a change |
+| POST | `/api/equations` | Rate laws and mass balances |
 | POST | `/api/report` | Markdown or JSON report |
 
 ## License
 
-MIT. See [LICENSE](LICENSE). The UI bundles the DM Sans and JetBrains Mono fonts from Fontsource, under the SIL Open Font License 1.1.
+The code uses the [MIT License](LICENSE). The bundled DM Sans and JetBrains Mono fonts from Fontsource use the SIL Open Font License 1.1.
