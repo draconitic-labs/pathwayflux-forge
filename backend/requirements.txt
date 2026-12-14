@@ -1,6 +1,6 @@
-fastapi==0.165.1
-filelock==4.3.3
-uvicorn[standard]==0.55.0
+fastapi==0.168.0
+filelock==4.5.1
+uvicorn[standard]==0.56.0
 pydantic==2.14.4
 numpy==2.5.5
 scipy==1.18.1
