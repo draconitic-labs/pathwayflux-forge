@@ -246,16 +246,10 @@ def simulate(
             message=f"Integrator error: {exc}",
         )
 
-    if not sol.success and sol.t.size == 0:
-        return SimulationResult(
-            time=[],
-            concentrations={},
-            fluxes={},
-            metabolite_names=id_to_name,
-            reaction_names={r.id: r.name for r in proj.reactions},
-            success=False,
-            message=sol.message or "Integration failed",
-        )
+    if not sol.success:
+        # The points before the stop are not a run to t_end, so "final" values would be wrong.
+        reached = f" (last output at t={sol.t[-1]:g} of {settings.t_end:g})" if sol.t.size else ""
+        return failed(f"Integration stopped early{reached}: {sol.message}")
 
     times = sol.t.tolist()
     concentrations: dict[str, list[float]] = {}
