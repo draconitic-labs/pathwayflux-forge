@@ -191,3 +191,71 @@ def test_perturbation():
     assert res.success
     assert res.time[0] == pytest.approx(0.0)
     assert res.time[-1] == pytest.approx(50.0, abs=0.5)
+
+
+def _blow_up(kf: float, method: str = "LSODA") -> PathwayProject:
+    """dA/dt = kf·A² from A = 1 has no solution past t = 1/kf. The run ends at t = 10."""
+    proj = PathwayProject(
+        meta=ProjectMeta(name="blow-up"),
+        metabolites=[
+            Metabolite(id="A", name="A", compartment_id="c", initial_concentration=1.0)
+        ],
+        reactions=[
+            Reaction(
+                id="r1",
+                name="autocatalysis",
+                substrates=[],
+                products=[SpeciesStoich(metabolite_id="A", stoichiometry=1)],
+                rate_law=RateLawType.CUSTOM,
+                parameters=RateParameters(kf=kf, custom_expression="kf * A * A"),
+            )
+        ],
+    )
+    proj.simulation.t_end = 10.0
+    proj.simulation.n_points = 50
+    proj.simulation.method = method
+    return proj
+
+
+@pytest.mark.filterwarnings("ignore:lsoda")
+@pytest.mark.parametrize("method", ["LSODA", "RK45", "BDF", "Radau"])
+def test_integration_that_stops_early_is_a_failure(method):
+    res = simulate(_blow_up(1.0, method))
+    assert res.success is False
+    assert "stopped early" in res.message
+    assert res.time == []
+
+
+@pytest.mark.filterwarnings("ignore:lsoda")
+def test_sweep_marks_a_run_that_stops_early():
+    result = run_sweep(
+        _blow_up(0.01), "reaction_param", "r1", "kf", [0.01, 1.0], observe_metabolite_ids=["A"]
+    )
+    completed, stopped = result.metrics["A"]
+    assert completed == pytest.approx(1 / 0.9, rel=1e-3)
+    assert np.isnan(stopped)
+
+
+@pytest.mark.filterwarnings("ignore:lsoda")
+def test_sensitivity_is_unknown_when_the_perturbed_run_stops_early():
+    result = run_sensitivity(
+        _blow_up(0.0999),
+        parameters=[{"target_type": "reaction_param", "target_id": "r1", "param_name": "kf"}],
+        relative_step=0.05,
+    )
+    assert result.success
+    assert np.isnan(result.sensitivities["A"]["reaction_param:r1:kf"])
+
+
+@pytest.mark.filterwarnings("ignore:lsoda")
+def test_perturbation_that_stops_early_is_a_failure():
+    res = simulate_perturbation(
+        _blow_up(0.01),
+        t_perturb=5.0,
+        overrides_after=[
+            ScenarioOverride(
+                target_type="reaction_param", target_id="r1", param_name="kf", value=1.0
+            )
+        ],
+    )
+    assert res.success is False
