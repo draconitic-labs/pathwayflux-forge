@@ -73,6 +73,7 @@ export function AnalysisPanel({ project, scenarioId, onResult, onToast }: Props)
           .map((m) => m.id),
         relative_step: 0.05,
       });
+      if (!res.success) throw new Error(res.message || "Sensitivity analysis failed");
       setSensResult(res);
       onToast("Local sensitivity analysis complete");
     } catch (e) {
@@ -153,10 +154,11 @@ export function AnalysisPanel({ project, scenarioId, onResult, onToast }: Props)
               const max = Math.max(...finite);
               const span = max - min || 1;
               const pts = vals
-                .map((v, i) => {
+                .flatMap((v, i) => {
+                  if (!Number.isFinite(v)) return []; // this run failed
                   const x = (i / Math.max(1, vals.length - 1)) * 300;
                   const y = 70 - ((v - min) / span) * 60;
-                  return `${x},${y}`;
+                  return [`${x},${y}`];
                 })
                 .join(" ");
               const colors = ["#2dd4bf", "#a78bfa", "#fbbf24"];
@@ -207,7 +209,7 @@ export function AnalysisPanel({ project, scenarioId, onResult, onToast }: Props)
                   <tr key={mid}>
                     <td>{sensResult.observe_names[mid] || mid}</td>
                     {sensResult.param_keys.map((k) => {
-                      const v = row[k] ?? 0;
+                      const v = row[k];
                       return (
                         <td
                           key={k}
@@ -220,7 +222,7 @@ export function AnalysisPanel({ project, scenarioId, onResult, onToast }: Props)
                                   : "#64748b",
                           }}
                         >
-                          {v.toFixed(2)}
+                          {Number.isFinite(v) ? v.toFixed(2) : "—"}
                         </td>
                       );
                     })}

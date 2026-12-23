@@ -178,13 +178,14 @@ def run_sensitivity(
             overrides=[ov],
             settings=settings,
         )
+        if not pert.success:
+            # Unknown, not zero: there is no perturbed final value to compare.
+            for mid in observe_metabolite_ids:
+                sensitivities[mid][key] = float("nan")
+            continue
         for mid in observe_metabolite_ids:
             y0 = baseline_final[mid]
-            y1 = (
-                pert.concentrations[mid][-1]
-                if pert.success and mid in pert.concentrations and pert.concentrations[mid]
-                else y0
-            )
+            y1 = pert.concentrations[mid][-1] if pert.concentrations.get(mid) else y0
             dy = y1 - y0
             # relative sensitivity
             if abs(y0) > 1e-15 and abs(p0) > 1e-15:
